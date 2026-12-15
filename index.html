@@ -137,17 +137,21 @@ textarea.inp{background:var(--bg);font-size:14px;resize:vertical}
 .note{font-size:12px;color:var(--tx3);margin-top:24px;text-align:center}
 .spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 .pulse{animation:pl 1.5s ease-in-out infinite}@keyframes pl{50%{opacity:.5}}
-.stor{margin-top:16px;padding:16px;background:var(--bg);border-radius:12px}
-.stor .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.stor .hd b{font-size:14px}
-.stor .btn{padding:6px 12px;font-size:13px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:12px}
-.stat{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:10px 12px}
-.stat small{display:block;font-size:12px;color:var(--tx3)}.stat b{font-size:18px}
-.bk{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--bd)}
-.bk .bar{height:6px;background:#e5e7eb;border-radius:9px;overflow:hidden;margin-top:4px}
-.bk .bar i{display:block;height:100%;background:var(--g)}
-.stor .msg{font-size:13px;color:var(--tx3)}
+/* usage */
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.chip{display:inline-flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--bd);border-radius:99px;padding:4px 12px;font-size:12px;color:var(--tx2)}
+.chip b{color:var(--tx);font-weight:600}
+.chip.free{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.usage{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.um{padding:16px;background:var(--bg);border-radius:12px}
+.um .lb{display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:8px}
+.um .lb span{font-weight:500;color:var(--tx3)}
+.bar{height:8px;background:#e5e7eb;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--g);border-radius:99px}
+.bar i.w{background:#f59e0b}.bar i.d{background:var(--red)}
+.um small{display:block;margin-top:6px;font-size:12px;color:var(--tx3)}
+.uerr{margin-top:16px;padding:12px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font-size:13px}
+.hint{font-size:12px;color:var(--tx3);margin-top:6px}
 @media(max-width:640px){.hide-s{display:none}.panel{padding:20px}.hero,.sec{padding:48px 16px}}
 </style>
 </head>
@@ -209,7 +213,12 @@ async function login(email,password){
 
 /* ============ Logika ping Supabase (dari lib/supabasePing.ts & api/supabase/add) ============ */
 const PING_MS=24*3600*1000;
-const base=u=>u.trim().replace(/\/+$/,'');
+const base=u=>{
+  u=(u||'').trim().replace(/\/+$/,'');
+  if(/^[a-z0-9]{15,30}$/i.test(u)) return 'https://'+u.toLowerCase()+'.supabase.co'; // hanya ID proyek
+  if(/^[a-z0-9]{15,30}\.supabase\.co$/i.test(u)) return 'https://'+u.toLowerCase(); // tanpa https
+  return u;
+};
 async function sb(url,key,path){
   return fetch(base(url)+path,{headers:{apikey:key,Authorization:'Bearer '+key}});
 }
@@ -226,16 +235,46 @@ async function testTable(url,key){
     return r.status===200?{ok:true}:{ok:false,error:'Status: '+r.status};
   }catch(e){return {ok:false,error:(e&&e.message)||'Cek tabel gagal'}}
 }
+const FREE={db:500*1024*1024,st:1024*1024*1024};
+const MB=b=>b>=1073741824?(b/1073741824).toFixed(2)+' GB':(b/1048576).toFixed(1)+' MB';
+const refOf=u=>{try{return new URL(base(u)).hostname.split('.')[0]}catch{return''}};
+async function mg(token,path,opt={}){
+  const r=await fetch('https://api.supabase.com'+path,{...opt,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
+  if(!r.ok) throw new Error('Management API '+r.status+(r.status===401?' (token salah/kedaluwarsa)':''));
+  return r.json();
+}
+async function fetchUsage(cfg){
+  if(!cfg.accessToken){cfg.usage=null;return cfg}
+  const ref=refOf(cfg.supabaseUrl);
+  const u={at:new Date().toISOString()};
+  try{
+    const prj=(await mg(cfg.accessToken,'/v1/projects')).find(x=>x.id===ref||x.ref===ref);
+    if(!prj) throw new Error('Proyek '+ref+' tidak ada di akun pemilik token');
+    u.project=prj.name;u.region=prj.region||'';
+    const oid=prj.organization_slug||prj.organization_id;
+    try{
+      const orgs=await mg(cfg.accessToken,'/v1/organizations');
+      const o=orgs.find(x=>x.slug===oid||x.id===oid);
+      if(o){u.org=o.name;
+        try{const d=await mg(cfg.accessToken,'/v1/organizations/'+o.slug);u.plan=d.plan||d.billing_plan||o.plan||''}catch{}}
+    }catch{}
+    const q="select pg_database_size(current_database())::bigint as db, (select coalesce(sum((metadata->>'size')::bigint),0) from storage.objects)::bigint as st";
+    const res=await mg(cfg.accessToken,'/v1/projects/'+ref+'/database/query',{method:'POST',body:JSON.stringify({query:q})});
+    const row=Array.isArray(res)?res[0]:res;
+    u.db=Number(row.db);u.st=Number(row.st);
+  }catch(e){u.error=String((e&&e.message)||e)}
+  cfg.usage=u;return cfg;
+}
 async function pingConfig(cfg){
   try{
     const r=await sb(cfg.supabaseUrl,cfg.anonKey,'/rest/v1/supabase_keeper?select=id&limit=1');
     cfg.lastStatus=r.status;
     cfg.lastError=r.ok?null:'status '+r.status;
     if(r.ok) cfg.lastPingedAt=new Date().toISOString();
-    if(r.ok) await fetchStorage(cfg);
   }catch(e){
     cfg.lastStatus=null;cfg.lastError=String((e&&e.message)||e);
   }
+  await fetchUsage(cfg);
   return cfg;
 }
 async function pingDue(uidv,force=false){
@@ -246,49 +285,6 @@ async function pingDue(uidv,force=false){
     if(due){await pingConfig(c);n++}
   }
   DB.configs=all;return n;
-}
-
-/* ============ Storage Supabase ============ */
-const fmtB=b=>{if(!b)return'0 B';const u=['B','KB','MB','GB','TB'];let i=Math.min(Math.floor(Math.log(b)/Math.log(1024)),4);return (b/Math.pow(1024,i)).toFixed(i?2:0)+' '+u[i]};
-async function listObjs(cfg,bucket,prefix,st,depth){
-  if(depth>4||st.calls>60)return;
-  st.calls++;
-  const r=await fetch(base(cfg.supabaseUrl)+'/storage/v1/object/list/'+encodeURIComponent(bucket),{method:'POST',
-    headers:{apikey:cfg.anonKey,Authorization:'Bearer '+cfg.anonKey,'Content-Type':'application/json'},
-    body:JSON.stringify({prefix,limit:1000,offset:0})});
-  if(!r.ok){st.denied=true;return}
-  const items=await r.json();
-  for(const it of items){
-    if(it.id===null||!it.metadata){await listObjs(cfg,bucket,prefix+it.name+'/',st,depth+1)}
-    else{st.files++;st.size+=Number(it.metadata.size||0)}
-  }
-}
-async function fetchStorage(cfg){
-  const out={at:new Date().toISOString(),buckets:[],total:0,files:0,rows:null,error:null,partial:false};
-  try{
-    const r=await sb(cfg.supabaseUrl,cfg.anonKey,'/storage/v1/bucket');
-    if(!r.ok){
-      out.error=[400,401,403].includes(r.status)
-        ?'Anon key tidak punya izin melihat bucket Storage (status '+r.status+'). Tambahkan policy SELECT pada storage.buckets & storage.objects untuk role anon.'
-        :'Storage API mengembalikan status '+r.status;
-    }else{
-      const bs=await r.json();
-      for(const b of bs){
-        const st={files:0,size:0,calls:0,denied:false};
-        await listObjs(cfg,b.name,'',st,0);
-        if(st.denied||st.calls>60)out.partial=true;
-        out.buckets.push({name:b.name,public:!!b.public,files:st.files,size:st.size});
-        out.total+=st.size;out.files+=st.files;
-      }
-    }
-  }catch(e){out.error=String((e&&e.message)||e)}
-  try{
-    const r=await fetch(base(cfg.supabaseUrl)+'/rest/v1/supabase_keeper?select=id',{method:'HEAD',
-      headers:{apikey:cfg.anonKey,Authorization:'Bearer '+cfg.anonKey,Prefer:'count=exact'}});
-    const cr=r.headers.get('content-range');
-    if(cr&&cr.includes('/'))out.rows=cr.split('/')[1];
-  }catch{}
-  cfg.storage=out;return cfg;
 }
 
 /* ============ UI helpers ============ */
@@ -436,7 +432,7 @@ function bindSignup(){
 }
 
 /* Dashboard */
-const D={show:false,form:{n:'',u:'',k:''},adding:false,copied:false,logout:false,busy:{}};
+const D={show:false,form:{n:'',u:'',k:'',t:''},adding:false,copied:false,logout:false,busy:{}};
 function dashboard(){
   const me=DB.session;
   const cfgs=DB.configs.filter(c=>c.userId===me.userId);
@@ -452,8 +448,10 @@ function dashboard(){
   ${D.show?`<div class="panel"><h2>Tambah Proyek Supabase</h2>
   <form id="af">
     <div class="fld"><label>Nama Proyek</label><input class="inp" id="an" required placeholder="Proyek Keren Saya" value="${esc(D.form.n)}"></div>
-    <div class="fld"><label>Supabase URL</label><div class="iw">${I.link}<input class="inp ic" id="au" type="url" required placeholder="https://xxxxx.supabase.co" value="${esc(D.form.u)}"></div></div>
+    <div class="fld"><label>Supabase URL</label><div class="iw">${I.link}<input class="inp ic" id="au" type="text" required placeholder="ID proyek atau https://xxxxx.supabase.co" value="${esc(D.form.u)}"></div></div>
     <div class="fld"><label>Anon Key</label><div class="iw">${I.key}<input class="inp ic mono" id="ak" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." value="${esc(D.form.k)}" style="font-size:14px"></div></div>
+    <div class="fld"><label>Access Token Supabase <span style="font-weight:400;color:var(--tx3)">(opsional, untuk lihat akun &amp; usage)</span></label><div class="iw">${I.key}<input class="inp ic mono" id="at" type="password" placeholder="sbp_xxxxxxxx" value="${esc(D.form.t)}" style="font-size:14px"></div>
+      <p class="hint">Buat di supabase.com/dashboard/account/tokens. Disimpan di browser ini saja. Tanpa token, info akun &amp; usage tidak tampil.</p></div>
     <div class="fld"><label>${I.code.replace('<svg','<svg style="display:inline;width:16px;height:16px;vertical-align:-3px;margin-right:4px"')}Contoh Skema Tabel (SQL)</label>
       <div class="iw"><textarea class="inp mono" readonly rows="6">${esc(SAMPLE)}</textarea>
       <button type="button" class="copyb" id="cp">${D.copied?'✓ Tersalin!':'Salin SQL'}</button></div>
@@ -470,8 +468,9 @@ function dashboard(){
         <button class="btn btn-o" data-ping="${c.id}" ${D.busy[c.id]?'disabled':''}><span class="${D.busy[c.id]?'spin':''}">${I.refresh}</span> Ping Sekarang</button>
         <button class="btn btn-d" data-del="${c.id}">${I.trash} Hapus</button>
       </div></div>
+      ${meta(c)}
       <div class="last">${I.clock}<div><small>Terakhir di-ping</small><b>${c.lastPingedAt?new Date(c.lastPingedAt).toLocaleString():'Belum pernah'}</b></div></div>
-      ${storBlock(c)}
+      ${usageBox(c)}
       ${err?`<div class="badge er"><b>✗ Ping gagal:</b> ${esc(err)}</div>`:`<div class="badge ok"><b>✓ Aktif:</b> Di-ping otomatis setiap 24 jam (saat halaman ini dibuka)</div>`}
     </div>`}).join('')}
 
@@ -483,31 +482,38 @@ ${D.logout?`<div class="modal"><div class="mb">
   <div class="mh"><div class="ic">${I.out}</div><div><h3>Konfirmasi Logout</h3><p>Yakin ingin keluar?</p></div></div>
   <div class="bt"><button class="btn btn-g" id="lc">Batal</button><button class="btn btn-r" id="ly">Logout</button></div></div></div>`:''}`;
 }
-function storBlock(c){
-  const s=c.storage;
-  const btn=`<button class="btn btn-o" data-stor="${c.id}" ${D.busy['s'+c.id]?'disabled':''}><span class="${D.busy['s'+c.id]?'spin':''}">${I.refresh}</span> Cek Storage</button>`;
-  if(!s)return `<div class="stor"><div class="hd"><b>Penyimpanan Supabase</b>${btn}</div><p class="msg">Belum dicek. Klik "Cek Storage" untuk melihat bucket, jumlah file, dan ukurannya.</p></div>`;
-  const max=Math.max(1,...s.buckets.map(b=>b.size));
-  return `<div class="stor"><div class="hd"><b>Penyimpanan Supabase</b>${btn}</div>
-  ${s.error?`<p class="msg" style="color:#b91c1c">${esc(s.error)}</p>`:`
-  <div class="stats">
-    <div class="stat"><small>Total ukuran file</small><b>${fmtB(s.total)}</b></div>
-    <div class="stat"><small>Jumlah file</small><b>${s.files}</b></div>
-    <div class="stat"><small>Bucket</small><b>${s.buckets.length}</b></div>
-    ${s.rows!=null?`<div class="stat"><small>Baris supabase_keeper</small><b>${esc(s.rows)}</b></div>`:''}
-  </div>
-  ${s.buckets.length?s.buckets.map(b=>`<div class="bk"><div style="flex:1;min-width:0"><b>${esc(b.name)}</b> <span class="msg">${b.public?'public':'private'}</span><div class="bar"><i style="width:${b.size/max*100}%"></i></div></div><div style="text-align:right;white-space:nowrap">${fmtB(b.size)}<br><span class="msg">${b.files} file</span></div></div>`).join(''):'<p class="msg">Tidak ada bucket yang terlihat (belum ada, atau dibatasi RLS).</p>'}
-  ${s.partial?'<p class="msg" style="margin-top:8px">⚠️ Sebagian isi bucket tidak bisa dibaca, jadi total mungkin kurang dari sebenarnya.</p>':''}`}
-  <p class="msg" style="margin-top:8px">Diperbarui: ${new Date(s.at).toLocaleString()} · Ukuran database & kuota total hanya ada di dashboard Supabase (tidak bisa dibaca dengan anon key).</p></div>`;
+function bar(label,used,max){
+  const p=Math.min(100,used/max*100);
+  return `<div class="um"><div class="lb">${label}<span>${MB(used)} / ${MB(max)}</span></div><div class="bar"><i class="${p>=90?'d':p>=70?'w':''}" style="width:${p.toFixed(1)}%"></i></div><small>${p.toFixed(1)}% terpakai · sisa ${MB(Math.max(0,max-used))}</small></div>`;
+}
+function meta(c){
+  const u=c.usage,me=DB.session;
+  const ch=[`<span class="chip">Akun Keeper: <b>${esc(me.name||me.email)}</b></span>`];
+  if(u&&!u.error){
+    if(u.org) ch.push(`<span class="chip">Org Supabase: <b>${esc(u.org)}</b></span>`);
+    if(u.project) ch.push(`<span class="chip">Proyek: <b>${esc(u.project)}</b></span>`);
+    if(u.plan) ch.push(`<span class="chip ${/free/i.test(u.plan)?'free':''}"><b>${esc(String(u.plan).toUpperCase())}</b></span>`);
+    if(u.region) ch.push(`<span class="chip">${esc(u.region)}</span>`);
+  }
+  return `<div class="meta">${ch.join('')}</div>`;
+}
+function usageBox(c){
+  const u=c.usage;
+  if(!c.accessToken) return `<div class="uerr">Usage belum tampil. Hapus lalu tambah ulang proyek dengan Access Token Supabase.</div>`;
+  if(!u) return '';
+  if(u.error) return `<div class="uerr"><b>Gagal ambil usage:</b> ${esc(u.error)}. Jika error jaringan/CORS, browser memblokir api.supabase.com.</div>`;
+  return `<div class="usage">${bar('Database',u.db,FREE.db)}${bar('Storage (file)',u.st,FREE.st)}</div>
+  <p class="hint">Batas Free plan: DB 500 MB, Storage 1 GB · diperbarui ${new Date(u.at).toLocaleString()}</p>`;
 }
 function readForm(){
   const g=id=>$(id)?.value;
-  if($('#an')){D.form.n=g('#an');D.form.u=g('#au');D.form.k=g('#ak')}
+  if($('#an')){D.form.n=g('#an');D.form.u=g('#au');D.form.k=g('#ak');D.form.t=g('#at')}
 }
 function bindDash(){
   const me=DB.session;
   $('#tg').onclick=()=>{readForm();D.show=!D.show;render()};
   $('#lo').onclick=()=>{D.logout=true;render()};
+  const au=$('#au');if(au)au.onblur=()=>{const v=base(au.value);if(v!==au.value.trim()){au.value=v;D.form.u=v}};
   const fi=$('#first');if(fi)fi.onclick=()=>{D.show=true;render()};
   const lc=$('#lc');if(lc)lc.onclick=()=>{D.logout=false;render()};
   const ly=$('#ly');if(ly)ly.onclick=()=>{D.logout=false;DB.session=null;go('#/login')};
@@ -518,26 +524,21 @@ function bindDash(){
   };
   const af=$('#af');if(af)af.onsubmit=async e=>{
     e.preventDefault();readForm();
-    const {n,u,k}=D.form;
+    const {n,u,k,t}=D.form;
     D.adding=true;render();
     const c1=await testConnection(u,k);
     if(!c1.ok){D.adding=false;render();return toast('Tidak dapat terhubung: '+c1.error)}
     const c2=await testTable(u,k);
     if(!c2.ok){D.adding=false;render();return toast('Cek tabel gagal: '+c2.error+'. Jalankan SQL CREATE/INSERT terlebih dahulu.')}
     const all=DB.configs;
-    const cfg={id:uid(),userId:me.userId,projectName:n,supabaseUrl:base(u),anonKey:k,schemaSql:SAMPLE,lastPingedAt:new Date().toISOString(),lastStatus:200,lastError:null,isActive:true,createdAt:new Date().toISOString()};
-    await fetchStorage(cfg);all.push(cfg);DB.configs=all;
-    D.adding=false;D.show=false;D.form={n:'',u:'',k:''};render();toast('Proyek ditambahkan & di-ping pertama kali ✓',true);
+    const cfg={id:uid(),userId:me.userId,projectName:n,supabaseUrl:base(u),anonKey:k,schemaSql:SAMPLE,accessToken:(t||'').trim()||null,usage:null,lastPingedAt:new Date().toISOString(),lastStatus:200,lastError:null,isActive:true,createdAt:new Date().toISOString()};
+    await fetchUsage(cfg);
+    all.push(cfg);DB.configs=all;
+    D.adding=false;D.show=false;D.form={n:'',u:'',k:'',t:''};render();toast('Proyek ditambahkan & di-ping pertama kali ✓',true);
   };
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
     if(!confirm('Yakin ingin menghapus konfigurasi ini?'))return;
     DB.configs=DB.configs.filter(c=>c.id!==b.dataset.del);render();
-  });
-  document.querySelectorAll('[data-stor]').forEach(b=>b.onclick=async()=>{
-    const id=b.dataset.stor;D.busy['s'+id]=true;render();
-    const all=DB.configs;const c=all.find(x=>x.id===id);
-    if(c){await fetchStorage(c);DB.configs=all}
-    D.busy['s'+id]=false;render();
   });
   document.querySelectorAll('[data-ping]').forEach(b=>b.onclick=async()=>{
     const id=b.dataset.ping;D.busy[id]=true;render();
