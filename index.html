@@ -25,6 +25,7 @@ svg{display:block}
 .btn-p{background:var(--g);color:#fff}.btn-p:hover{background:var(--gd)}
 .btn-o{background:#fff;border:2px solid var(--bd);color:#374151}.btn-o:hover{border-color:#d1d5db}
 .btn-l{padding:14px 28px;font-size:17px}
+.en{padding:8px 12px;font-size:16px;font-weight:700}.btn-s{padding:8px 14px;font-size:13px}.ed{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 .btn-d{background:#fef2f2;color:var(--red)}.btn-d:hover{background:#fee2e2}
 .btn-w{background:#fff;color:var(--g)}.btn-w:hover{background:#f3f4f6}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
@@ -156,9 +157,10 @@ textarea.inp{background:var(--bg);font-size:14px;resize:vertical}
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><p style="padding:48px;text-align:center;color:#6b7280">Memuat…</p></div>
 <div id="overlay"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 /* ============ Ikon (pengganti lucide-react) ============ */
 const I={
@@ -180,35 +182,83 @@ gh:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-/* ============ "Backend" lokal (pengganti Prisma + API routes) ============ */
-const DB={
-  get users(){try{return JSON.parse(localStorage.getItem('sk_users')||'[]')}catch{return[]}},
-  set users(v){localStorage.setItem('sk_users',JSON.stringify(v))},
-  get configs(){try{return JSON.parse(localStorage.getItem('sk_configs')||'[]')}catch{return[]}},
-  set configs(v){localStorage.setItem('sk_configs',JSON.stringify(v))},
-  get session(){try{return JSON.parse(localStorage.getItem('sk_session')||'null')}catch{return null}},
-  set session(v){v?localStorage.setItem('sk_session',JSON.stringify(v)):localStorage.removeItem('sk_session')}
-};
-const uid=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2);
-async function hash(pw,salt){
-  const d=new TextEncoder().encode(salt+':'+pw);
-  const h=await crypto.subtle.digest('SHA-256',d);
-  return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');
+/* ============ Backend: Supabase (Auth + tabel keeper_projects) ============ */
+// Isi dengan URL & anon key proyek Supabase yang jadi "backend" Keeper.
+const KEEPER_URL='https://jwuhwpqfgvuqvtsajbia.supabase.co';
+const KEEPER_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp3dWh3cHFmZ3Z1cXZ0c2FqYmlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ4ODI1NDUsImV4cCI6MjExMDQ1ODU0NX0.WAazDfcUdB9hFK9s8srjR2xMnpCxIlvyBwZjL7StxGo';
+const READY=!/^ISI_/.test(KEEPER_URL)&&!/^ISI_/.test(KEEPER_KEY);
+const kp=READY?window.supabase.createClient(KEEPER_URL,KEEPER_KEY):null;
+const KEEPER_SQL=`-- Jalankan sekali di Supabase SQL Editor (proyek "backend" Keeper)
+create table if not exists public.keeper_projects (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  project_name text not null,
+  supabase_url text not null,
+  anon_key text not null,
+  last_pinged_at timestamptz,
+  last_status int,
+  last_error text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists keeper_projects_user_idx on public.keeper_projects(user_id);
+
+alter table public.keeper_projects enable row level security;
+
+drop policy if exists keeper_own_rows on public.keeper_projects;
+create policy keeper_own_rows on public.keeper_projects
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+revoke all on public.keeper_projects from anon;
+grant select, insert, update, delete on public.keeper_projects to authenticated;
+`;
+const STORE={session:null,configs:[]};
+const DB={get session(){return STORE.session},get configs(){return STORE.configs}};
+const fromRow=r=>({id:r.id,userId:r.user_id,projectName:r.project_name,supabaseUrl:r.supabase_url,anonKey:r.anon_key,lastPingedAt:r.last_pinged_at,lastStatus:r.last_status,lastError:r.last_error,isActive:r.is_active,createdAt:r.created_at});
+function setSession(u){STORE.session=u?{userId:u.id,email:u.email,name:(u.user_metadata&&u.user_metadata.name)||u.email}:null}
+async function loadConfigs(){
+  const {data,error}=await kp.from('keeper_projects').select('*').order('created_at');
+  if(error) throw error.message+' (sudah menjalankan keeper-setup.sql?)';
+  STORE.configs=data.map(fromRow);
 }
+async function saveConfig(c){
+  const {error}=await kp.from('keeper_projects').update({project_name:c.projectName,last_pinged_at:c.lastPingedAt,last_status:c.lastStatus,last_error:c.lastError}).eq('id',c.id);
+  if(error) throw error.message;
+}
+const authMsg=m=>/invalid login/i.test(m)?'Email atau password salah':/already registered/i.test(m)?'User sudah terdaftar':/not confirmed/i.test(m)?'Email belum dikonfirmasi. Cek inbox kamu.':m;
 async function signup({name,email,password}){
   if(!email||!password||!name) throw 'Nama, email, dan password wajib diisi';
-  email=email.trim().toLowerCase();
-  const us=DB.users;
-  if(us.find(u=>u.email===email)) throw 'User sudah terdaftar';
-  const salt=uid();
-  us.push({id:uid(),email,name,salt,passwordHash:await hash(password,salt),createdAt:new Date().toISOString()});
-  DB.users=us;
+  const {data,error}=await kp.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{name:name.trim()}}});
+  if(error) throw authMsg(error.message);
+  if(data.user&&data.user.identities&&data.user.identities.length===0) throw 'User sudah terdaftar';
+  if(data.session){setSession(data.user);await loadConfigs();return {loggedIn:true}}
+  return {loggedIn:false};
 }
 async function login(email,password){
-  email=email.trim().toLowerCase();
-  const u=DB.users.find(x=>x.email===email);
-  if(!u||u.passwordHash!==await hash(password,u.salt)) throw 'Email atau password salah';
-  DB.session={userId:u.id,email:u.email,name:u.name};
+  const {data,error}=await kp.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
+  if(error) throw authMsg(error.message);
+  setSession(data.user);await loadConfigs();
+}
+async function logout(){try{await kp.auth.signOut()}catch{}STORE.session=null;STORE.configs=[]}
+function legacyList(){try{return JSON.parse(localStorage.getItem('sk_configs')||'[]')}catch{return[]}}
+function legacyBanner(){
+  const n=legacyList().length;
+  return n?`<div class="uerr" style="margin-bottom:16px"><b>${n} proyek lama</b> ditemukan di browser ini. <button class="btn btn-o btn-s" id="imp" style="margin-left:8px">Impor ke Supabase</button></div>`:'';
+}
+function setupPage(){
+  return `<div class="auth"><div class="box" style="max-width:640px">
+  <div class="top">${logo()}<h2>Setup Backend</h2><p>Keeper sekarang menyimpan data di Supabase</p></div>
+  <div class="card"><ol style="padding-left:20px;line-height:1.8;font-size:14px">
+    <li>Pilih/buat satu proyek Supabase sebagai backend Keeper.</li>
+    <li>Buka <b>SQL Editor</b>, jalankan SQL di bawah.</li>
+    <li>Buka <b>Project Settings → API</b>, salin URL dan anon key.</li>
+    <li>Isi <code>KEEPER_URL</code> dan <code>KEEPER_KEY</code> di bagian atas &lt;script&gt; file ini, lalu deploy ulang.</li>
+  </ol>
+  <pre style="margin-top:16px;background:#f3f4f6;padding:12px;border-radius:12px;overflow:auto;font-size:12px">${esc(KEEPER_SQL)}</pre></div>
+  </div></div>`;
 }
 
 /* ============ Logika ping Supabase (dari lib/supabasePing.ts & api/supabase/add) ============ */
@@ -247,13 +297,13 @@ async function pingConfig(cfg){
   return cfg;
 }
 async function pingDue(uidv,force=false){
-  const all=DB.configs;let n=0;
-  for(const c of all){
+  let n=0;
+  for(const c of DB.configs){
     if(c.userId!==uidv||!c.isActive) continue;
     const due=force||!c.lastPingedAt||Date.now()-new Date(c.lastPingedAt)>=PING_MS;
-    if(due){await pingConfig(c);n++}
+    if(due){await pingConfig(c);try{await saveConfig(c)}catch{}n++}
   }
-  DB.configs=all;return n;
+  return n;
 }
 
 /* ============ UI helpers ============ */
@@ -288,7 +338,7 @@ function landing(){
   <span class="pill">Jaga Proyekmu Tetap Aktif, Tanpa Repot</span>
   <h1 class="big">Jangan Sampai Proyek <span>Free Tier</span><br>Supabase-mu Pause</h1>
   <p class="lead">Ping proyek Supabase-mu otomatis setiap 24 jam agar tetap aktif dan tidak di-pause karena tidak ada aktivitas. <strong>100% Open Source, Gratis Selamanya.</strong></p>
-  <div class="secure">${I.shield}<span>Data tersimpan aman di browser kamu</span></div>
+  <div class="secure">${I.shield}<span>Data tersimpan aman di akun Supabase kamu</span></div>
   <div class="cta">
     <a class="btn btn-p btn-l" href="#/signup">Mulai Gratis →</a>
     <button class="btn btn-o btn-l" onclick="document.getElementById('features').scrollIntoView({behavior:'smooth'})">Pelajari</button>
@@ -299,7 +349,7 @@ function landing(){
   <p class="sub">Jaga proyek free tier Supabase tetap aktif tanpa intervensi manual</p>
   <div class="grid3">
     <div class="feat"><div class="ic">${I.activity}</div><h3>Ping Otomatis</h3><p>Ping proyek Supabase-mu setiap 24 jam agar tetap aktif dan tidak di-pause.</p></div>
-    <div class="feat"><div class="ic">${I.shield}</div><h3>Data Terlindungi</h3><p>Password di-hash (SHA-256 + salt) dan semua data disimpan lokal di browser. Tidak ada server pihak ketiga.</p></div>
+    <div class="feat"><div class="ic">${I.shield}</div><h3>Data Terlindungi</h3><p>Login memakai Supabase Auth dan data proyek disimpan di database Supabase milikmu, dilindungi Row Level Security per akun.</p></div>
     <div class="feat"><div class="ic">${I.dash}</div><h3>Dashboard Mudah</h3><p>Kelola banyak proyek Supabase dari satu dashboard sederhana. Tambah, pantau, dan hapus dengan mudah.</p></div>
   </div></div></section>
 
@@ -395,13 +445,13 @@ function bindSignup(){
     if(pw!==cf){signupErr='Password tidak sama';return render()}
     if(pw.length<6){signupErr='Password minimal 6 karakter';return render()}
     signupLoad=true;signupErr='';
-    try{await signup({name,email,password:pw});signupLoad=false;loginState.ok='Akun berhasil dibuat. Silakan masuk.';loginState.step=1;go('#/login')}
+    try{const r=await signup({name,email,password:pw});signupLoad=false;if(r.loggedIn){go('#/dashboard')}else{loginState.ok='Akun dibuat. Cek email untuk konfirmasi, lalu masuk.';loginState.step=1;go('#/login')}}
     catch(x){signupErr=String(x);signupLoad=false;render()}
   };
 }
 
 /* Dashboard */
-const D={show:false,form:{n:'',u:'',k:''},adding:false,copied:false,logout:false,busy:{}};
+const D={editing:null,show:false,form:{n:'',u:'',k:''},adding:false,copied:false,logout:false,busy:{}};
 function dashboard(){
   const me=DB.session;
   const cfgs=DB.configs.filter(c=>c.userId===me.userId);
@@ -427,12 +477,17 @@ function dashboard(){
     <button class="btn btn-p fw" style="padding:12px" type="submit" ${D.adding?'disabled':''}>${D.adding?'Menguji Koneksi & Skema...':'Tambah Proyek'}</button>
   </form></div>`:''}
 
+  ${legacyBanner()}
+
   ${cfgs.map(c=>{
     const err=c.lastError;
     return `<div class="item"><div class="top">
-      <div class="ti">${logo()}<div style="min-width:0"><h3>${esc(c.projectName)}</h3><p class="url mono">${esc(c.supabaseUrl)}</p></div></div>
+      <div class="ti">${logo()}<div style="min-width:0">${D.editing===c.id
+        ?`<input class="inp en" id="en" maxlength="60" value="${esc(c.projectName)}"><div class="ed"><button class="btn btn-p btn-s" data-save="${c.id}">Simpan</button><button class="btn btn-o btn-s" data-cancel="1">Batal</button></div>`
+        :`<h3>${esc(c.projectName)}</h3>`}<p class="url mono">${esc(c.supabaseUrl)}</p></div></div>
       <div class="acts">
         <button class="btn btn-o" data-ping="${c.id}" ${D.busy[c.id]?'disabled':''}><span class="${D.busy[c.id]?'spin':''}">${I.refresh}</span> Ping Sekarang</button>
+        <button class="btn btn-o" data-edit="${c.id}">✎ Edit</button>
         <button class="btn btn-d" data-del="${c.id}">${I.trash} Hapus</button>
       </div></div>
       ${meta(c)}
@@ -442,7 +497,7 @@ function dashboard(){
 
   ${!cfgs.length?`<div class="empty">${I.code}<h3>Belum ada proyek Supabase</h3><p>Tambahkan proyek Supabase pertamamu untuk mengaktifkan ping terjadwal.</p>
     <button class="btn btn-p" id="first">${I.plus} Tambah Proyek Pertama</button></div>`:''}
-  <p class="note">Catatan: versi satu-file ini berjalan sepenuhnya di browser. Ping otomatis berjalan selama halaman ini terbuka (dicek tiap 5 menit). Untuk ping 24/7 di latar belakang, gunakan versi server (cron) dari repositori.</p>
+  <p class="note">Catatan: data tersimpan di Supabase, tetapi ping otomatis tetap berjalan dari browser selama halaman ini terbuka (dicek tiap 5 menit). Untuk ping 24/7 di latar belakang diperlukan cron di server.</p>
 </div>
 ${D.logout?`<div class="modal"><div class="mb">
   <div class="mh"><div class="ic">${I.out}</div><div><h3>Konfirmasi Logout</h3><p>Yakin ingin keluar?</p></div></div>
@@ -464,7 +519,7 @@ function bindDash(){
   const au=$('#au');if(au)au.onblur=()=>{const v=base(au.value);if(v!==au.value.trim()){au.value=v;D.form.u=v}};
   const fi=$('#first');if(fi)fi.onclick=()=>{D.show=true;render()};
   const lc=$('#lc');if(lc)lc.onclick=()=>{D.logout=false;render()};
-  const ly=$('#ly');if(ly)ly.onclick=()=>{D.logout=false;DB.session=null;go('#/login')};
+  const ly=$('#ly');if(ly)ly.onclick=async()=>{D.logout=false;await logout();go('#/login')};
   const cp=$('#cp');if(cp)cp.onclick=async()=>{
     readForm();
     try{await navigator.clipboard.writeText(SAMPLE)}catch{const t=document.createElement('textarea');t.value=SAMPLE;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove()}
@@ -478,19 +533,45 @@ function bindDash(){
     if(!c1.ok){D.adding=false;render();return toast('Tidak dapat terhubung: '+c1.error)}
     const c2=await testTable(u,k);
     if(!c2.ok){D.adding=false;render();return toast('Cek tabel gagal: '+c2.error+'. Jalankan SQL CREATE/INSERT terlebih dahulu.')}
-    const all=DB.configs;
-    const cfg={id:uid(),userId:me.userId,projectName:n,supabaseUrl:base(u),anonKey:k,schemaSql:SAMPLE,lastPingedAt:new Date().toISOString(),lastStatus:200,lastError:null,isActive:true,createdAt:new Date().toISOString()};
-    all.push(cfg);DB.configs=all;
+    try{
+      const {data,error}=await kp.from('keeper_projects').insert({project_name:n,supabase_url:base(u),anon_key:k,last_pinged_at:new Date().toISOString(),last_status:200,last_error:null,is_active:true}).select().single();
+      if(error) throw error.message;
+      STORE.configs.push(fromRow(data));
+    }catch(x){D.adding=false;render();return toast('Gagal menyimpan ke Supabase: '+x)}
     D.adding=false;D.show=false;D.form={n:'',u:'',k:''};render();toast('Proyek ditambahkan & di-ping pertama kali ✓',true);
   };
-  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+  const saveName=async id=>{
+    const v=(($('#en')||{}).value||'').trim();
+    if(!v){toast('Nama proyek tidak boleh kosong');return}
+    const c=DB.configs.find(x=>x.id===id);
+    if(c){const old=c.projectName;c.projectName=v;try{await saveConfig(c)}catch(x){c.projectName=old;return toast('Gagal menyimpan: '+x)}}
+    D.editing=null;render();toast('Nama proyek diubah ✓',true);
+  };
+  document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{D.editing=b.dataset.edit;render()});
+  document.querySelectorAll('[data-save]').forEach(b=>b.onclick=()=>saveName(b.dataset.save));
+  document.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{D.editing=null;render()});
+  const en=$('#en');if(en){en.focus();en.select();
+    en.onkeydown=e=>{if(e.key==='Enter')saveName(D.editing);else if(e.key==='Escape'){D.editing=null;render()}}}
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
     if(!confirm('Yakin ingin menghapus konfigurasi ini?'))return;
-    DB.configs=DB.configs.filter(c=>c.id!==b.dataset.del);render();
+    const {error}=await kp.from('keeper_projects').delete().eq('id',b.dataset.del);
+    if(error) return toast('Gagal menghapus: '+error.message);
+    STORE.configs=STORE.configs.filter(c=>c.id!==b.dataset.del);render();
   });
+  const imp=$('#imp');if(imp)imp.onclick=async()=>{
+    imp.disabled=true;
+    try{
+      const have=new Set(DB.configs.map(c=>base(c.supabaseUrl)));
+      const rows=legacyList().filter(c=>!have.has(base(c.supabaseUrl))).map(c=>({project_name:c.projectName,supabase_url:base(c.supabaseUrl),anon_key:c.anonKey,last_pinged_at:c.lastPingedAt||null,last_status:c.lastStatus??null,last_error:c.lastError||null,is_active:c.isActive!==false}));
+      if(rows.length){const {error}=await kp.from('keeper_projects').insert(rows);if(error) throw error.message}
+      localStorage.removeItem('sk_configs');
+      await loadConfigs();render();toast('Impor selesai ✓',true);
+    }catch(e){imp.disabled=false;toast('Impor gagal: '+e)}
+  };
   document.querySelectorAll('[data-ping]').forEach(b=>b.onclick=async()=>{
     const id=b.dataset.ping;D.busy[id]=true;render();
-    const all=DB.configs;const c=all.find(x=>x.id===id);
-    if(c){await pingConfig(c);DB.configs=all}
+    const c=DB.configs.find(x=>x.id===id);
+    if(c){await pingConfig(c);try{await saveConfig(c)}catch{}}
     D.busy[id]=false;render();
     toast(c&&!c.lastError?'Ping berhasil ✓':'Ping gagal: '+(c?.lastError||''),c&&!c.lastError);
   });
@@ -504,6 +585,7 @@ function render(){
   const me=DB.session;
   if(app.dataset.p!==path)window.scrollTo(0,0);
   app.dataset.p=path;
+  if(!READY&&['/login','/signup','/dashboard'].includes(path)){app.innerHTML=setupPage();return}
   if(path==='/dashboard'){
     if(!me){return go('#/login')}
     app.innerHTML=dashboard();bindDash();return;
@@ -528,7 +610,17 @@ async function autoPing(){
   if(n&&location.hash==='#/dashboard')render();
 }
 setInterval(autoPing,5*60*1000);
-render();autoPing();
+async function boot(){
+  if(READY){
+    try{
+      const {data}=await kp.auth.getSession();
+      if(data.session){setSession(data.session.user);await loadConfigs()}
+    }catch(e){toast('Gagal memuat data: '+e)}
+    kp.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&STORE.session){STORE.session=null;STORE.configs=[];render()}});
+  }
+  render();autoPing();
+}
+boot();
 </script>
 </body>
 </html>
