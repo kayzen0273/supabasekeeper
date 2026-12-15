@@ -137,6 +137,17 @@ textarea.inp{background:var(--bg);font-size:14px;resize:vertical}
 .note{font-size:12px;color:var(--tx3);margin-top:24px;text-align:center}
 .spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 .pulse{animation:pl 1.5s ease-in-out infinite}@keyframes pl{50%{opacity:.5}}
+.stor{margin-top:16px;padding:16px;background:var(--bg);border-radius:12px}
+.stor .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.stor .hd b{font-size:14px}
+.stor .btn{padding:6px 12px;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:12px}
+.stat{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:10px 12px}
+.stat small{display:block;font-size:12px;color:var(--tx3)}.stat b{font-size:18px}
+.bk{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--bd)}
+.bk .bar{height:6px;background:#e5e7eb;border-radius:9px;overflow:hidden;margin-top:4px}
+.bk .bar i{display:block;height:100%;background:var(--g)}
+.stor .msg{font-size:13px;color:var(--tx3)}
 @media(max-width:640px){.hide-s{display:none}.panel{padding:20px}.hero,.sec{padding:48px 16px}}
 </style>
 </head>
@@ -221,6 +232,7 @@ async function pingConfig(cfg){
     cfg.lastStatus=r.status;
     cfg.lastError=r.ok?null:'status '+r.status;
     if(r.ok) cfg.lastPingedAt=new Date().toISOString();
+    if(r.ok) await fetchStorage(cfg);
   }catch(e){
     cfg.lastStatus=null;cfg.lastError=String((e&&e.message)||e);
   }
@@ -234,6 +246,49 @@ async function pingDue(uidv,force=false){
     if(due){await pingConfig(c);n++}
   }
   DB.configs=all;return n;
+}
+
+/* ============ Storage Supabase ============ */
+const fmtB=b=>{if(!b)return'0 B';const u=['B','KB','MB','GB','TB'];let i=Math.min(Math.floor(Math.log(b)/Math.log(1024)),4);return (b/Math.pow(1024,i)).toFixed(i?2:0)+' '+u[i]};
+async function listObjs(cfg,bucket,prefix,st,depth){
+  if(depth>4||st.calls>60)return;
+  st.calls++;
+  const r=await fetch(base(cfg.supabaseUrl)+'/storage/v1/object/list/'+encodeURIComponent(bucket),{method:'POST',
+    headers:{apikey:cfg.anonKey,Authorization:'Bearer '+cfg.anonKey,'Content-Type':'application/json'},
+    body:JSON.stringify({prefix,limit:1000,offset:0})});
+  if(!r.ok){st.denied=true;return}
+  const items=await r.json();
+  for(const it of items){
+    if(it.id===null||!it.metadata){await listObjs(cfg,bucket,prefix+it.name+'/',st,depth+1)}
+    else{st.files++;st.size+=Number(it.metadata.size||0)}
+  }
+}
+async function fetchStorage(cfg){
+  const out={at:new Date().toISOString(),buckets:[],total:0,files:0,rows:null,error:null,partial:false};
+  try{
+    const r=await sb(cfg.supabaseUrl,cfg.anonKey,'/storage/v1/bucket');
+    if(!r.ok){
+      out.error=[400,401,403].includes(r.status)
+        ?'Anon key tidak punya izin melihat bucket Storage (status '+r.status+'). Tambahkan policy SELECT pada storage.buckets & storage.objects untuk role anon.'
+        :'Storage API mengembalikan status '+r.status;
+    }else{
+      const bs=await r.json();
+      for(const b of bs){
+        const st={files:0,size:0,calls:0,denied:false};
+        await listObjs(cfg,b.name,'',st,0);
+        if(st.denied||st.calls>60)out.partial=true;
+        out.buckets.push({name:b.name,public:!!b.public,files:st.files,size:st.size});
+        out.total+=st.size;out.files+=st.files;
+      }
+    }
+  }catch(e){out.error=String((e&&e.message)||e)}
+  try{
+    const r=await fetch(base(cfg.supabaseUrl)+'/rest/v1/supabase_keeper?select=id',{method:'HEAD',
+      headers:{apikey:cfg.anonKey,Authorization:'Bearer '+cfg.anonKey,Prefer:'count=exact'}});
+    const cr=r.headers.get('content-range');
+    if(cr&&cr.includes('/'))out.rows=cr.split('/')[1];
+  }catch{}
+  cfg.storage=out;return cfg;
 }
 
 /* ============ UI helpers ============ */
@@ -416,6 +471,7 @@ function dashboard(){
         <button class="btn btn-d" data-del="${c.id}">${I.trash} Hapus</button>
       </div></div>
       <div class="last">${I.clock}<div><small>Terakhir di-ping</small><b>${c.lastPingedAt?new Date(c.lastPingedAt).toLocaleString():'Belum pernah'}</b></div></div>
+      ${storBlock(c)}
       ${err?`<div class="badge er"><b>✗ Ping gagal:</b> ${esc(err)}</div>`:`<div class="badge ok"><b>✓ Aktif:</b> Di-ping otomatis setiap 24 jam (saat halaman ini dibuka)</div>`}
     </div>`}).join('')}
 
@@ -426,6 +482,23 @@ function dashboard(){
 ${D.logout?`<div class="modal"><div class="mb">
   <div class="mh"><div class="ic">${I.out}</div><div><h3>Konfirmasi Logout</h3><p>Yakin ingin keluar?</p></div></div>
   <div class="bt"><button class="btn btn-g" id="lc">Batal</button><button class="btn btn-r" id="ly">Logout</button></div></div></div>`:''}`;
+}
+function storBlock(c){
+  const s=c.storage;
+  const btn=`<button class="btn btn-o" data-stor="${c.id}" ${D.busy['s'+c.id]?'disabled':''}><span class="${D.busy['s'+c.id]?'spin':''}">${I.refresh}</span> Cek Storage</button>`;
+  if(!s)return `<div class="stor"><div class="hd"><b>Penyimpanan Supabase</b>${btn}</div><p class="msg">Belum dicek. Klik "Cek Storage" untuk melihat bucket, jumlah file, dan ukurannya.</p></div>`;
+  const max=Math.max(1,...s.buckets.map(b=>b.size));
+  return `<div class="stor"><div class="hd"><b>Penyimpanan Supabase</b>${btn}</div>
+  ${s.error?`<p class="msg" style="color:#b91c1c">${esc(s.error)}</p>`:`
+  <div class="stats">
+    <div class="stat"><small>Total ukuran file</small><b>${fmtB(s.total)}</b></div>
+    <div class="stat"><small>Jumlah file</small><b>${s.files}</b></div>
+    <div class="stat"><small>Bucket</small><b>${s.buckets.length}</b></div>
+    ${s.rows!=null?`<div class="stat"><small>Baris supabase_keeper</small><b>${esc(s.rows)}</b></div>`:''}
+  </div>
+  ${s.buckets.length?s.buckets.map(b=>`<div class="bk"><div style="flex:1;min-width:0"><b>${esc(b.name)}</b> <span class="msg">${b.public?'public':'private'}</span><div class="bar"><i style="width:${b.size/max*100}%"></i></div></div><div style="text-align:right;white-space:nowrap">${fmtB(b.size)}<br><span class="msg">${b.files} file</span></div></div>`).join(''):'<p class="msg">Tidak ada bucket yang terlihat (belum ada, atau dibatasi RLS).</p>'}
+  ${s.partial?'<p class="msg" style="margin-top:8px">⚠️ Sebagian isi bucket tidak bisa dibaca, jadi total mungkin kurang dari sebenarnya.</p>':''}`}
+  <p class="msg" style="margin-top:8px">Diperbarui: ${new Date(s.at).toLocaleString()} · Ukuran database & kuota total hanya ada di dashboard Supabase (tidak bisa dibaca dengan anon key).</p></div>`;
 }
 function readForm(){
   const g=id=>$(id)?.value;
@@ -453,12 +526,18 @@ function bindDash(){
     if(!c2.ok){D.adding=false;render();return toast('Cek tabel gagal: '+c2.error+'. Jalankan SQL CREATE/INSERT terlebih dahulu.')}
     const all=DB.configs;
     const cfg={id:uid(),userId:me.userId,projectName:n,supabaseUrl:base(u),anonKey:k,schemaSql:SAMPLE,lastPingedAt:new Date().toISOString(),lastStatus:200,lastError:null,isActive:true,createdAt:new Date().toISOString()};
-    all.push(cfg);DB.configs=all;
+    await fetchStorage(cfg);all.push(cfg);DB.configs=all;
     D.adding=false;D.show=false;D.form={n:'',u:'',k:''};render();toast('Proyek ditambahkan & di-ping pertama kali ✓',true);
   };
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
     if(!confirm('Yakin ingin menghapus konfigurasi ini?'))return;
     DB.configs=DB.configs.filter(c=>c.id!==b.dataset.del);render();
+  });
+  document.querySelectorAll('[data-stor]').forEach(b=>b.onclick=async()=>{
+    const id=b.dataset.stor;D.busy['s'+id]=true;render();
+    const all=DB.configs;const c=all.find(x=>x.id===id);
+    if(c){await fetchStorage(c);DB.configs=all}
+    D.busy['s'+id]=false;render();
   });
   document.querySelectorAll('[data-ping]').forEach(b=>b.onclick=async()=>{
     const id=b.dataset.ping;D.busy[id]=true;render();
