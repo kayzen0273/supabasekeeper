@@ -172,6 +172,16 @@ textarea.inp{background:var(--bg);font-size:14px;resize:vertical}
 .uerr{margin-top:16px;padding:12px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font-size:13px}
 .acch .gr{display:flex;gap:8px;align-items:center;flex-shrink:0}.acch .gr .btn{padding:3px 10px;font-size:12px;gap:5px;border-width:1px}.acch .gr .btn svg{width:13px;height:13px}
 .acch{flex-wrap:wrap}.acch>div:first-child{flex:1 1 auto;min-width:0}.acch b{word-break:normal;overflow-wrap:anywhere}
+.pst{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:10px;font-size:12px;font-weight:500;border:1px solid}
+.pst i{width:8px;height:8px;border-radius:50%;background:currentColor;flex-shrink:0}
+.pst.g{background:#f0fdf4;color:#166534;border-color:#bbf7d0}.pst.w{background:#fffbeb;color:#92400e;border-color:#fde68a}.pst.d{background:#fef2f2;color:#991b1b;border-color:#fecaca}
+.tb{margin-bottom:14px}.tr{display:flex;gap:8px;margin-bottom:8px}.tr .sr{flex:1;min-width:0}
+.tb .inp{padding:10px 14px;font-size:14px}.tb .inp.ic{padding-left:44px}.tr select.inp{width:auto;flex:0 0 auto;padding-right:10px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.fc{display:inline-flex;gap:6px;align-items:center;white-space:nowrap;padding:5px 12px;border-radius:99px;border:1px solid var(--bd);background:#fff;font-size:13px;color:var(--tx2)}
+.fc b{font-weight:600;color:var(--tx)}.fc.on{background:var(--g);border-color:var(--g);color:#fff}.fc.on b{color:#fff}
+.nomatch{background:#fff;border:1px solid #f3f4f6;border-radius:12px;padding:24px;text-align:center;color:var(--tx3);font-size:14px}
+.nomatch button{margin-top:12px}
 .hint{font-size:12px;color:var(--tx3);margin-top:6px}
 @media(max-width:640px){.hide-s{display:none}.dh .in>.row:last-child{width:100%;gap:8px;flex-wrap:nowrap}.dh .in>.row:last-child .btn{flex:1 1 0;min-width:0;white-space:nowrap;padding:9px 8px;font-size:13px;gap:6px}.dh .in>.row:last-child #lo{flex:0 0 44px}.dh .in>.row:last-child .btn svg{flex-shrink:0}.dh .in>.row:first-child{width:100%}.acch .gr .btn{white-space:nowrap}.panel{padding:20px}.hero,.sec{padding:48px 16px}}
 </style>
@@ -197,6 +207,7 @@ trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="
 x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
 back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7M19 12H5"/></svg>',
 refresh:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16M16 16h5v5"/></svg>',
+search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
 gh:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.39.6.11.8-.26.8-.58v-2.23c-3.34.73-4.03-1.42-4.03-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5 1 .1-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.19.7.8.58A12 12 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>'
 };
 const $=(s,r=document)=>r.querySelector(s);
@@ -474,7 +485,7 @@ function bindSignup(){
 }
 
 /* Dashboard */
-const D={pingAll:false,editing:null,show:false,form:{n:'',u:'',k:'',e:''},adding:false,copied:false,logout:false,busy:{}};
+const D={q:'',f:'all',s:'acc',pingAll:false,editing:null,show:false,form:{n:'',u:'',k:'',e:''},adding:false,copied:false,logout:false,busy:{}};
 function groupBy(list){
   const m=new Map();
   for(const c of list){const k=(c.ownerEmail||'').trim().toLowerCase();if(!m.has(k))m.set(k,[]);m.get(k).push(c)}
@@ -482,10 +493,29 @@ function groupBy(list){
     .sort((a,b)=>(a[0]===''?1:0)-(b[0]===''?1:0)||a[0].localeCompare(b[0]))
     .map(([k,items])=>({label:k?(items[0].ownerEmail||'').trim():'Akun belum diisi',none:!k,items}));
 }
+const DAY=86400000,PAUSE_DAYS=7;
+const age=c=>c.lastPingedAt?Date.now()-new Date(c.lastPingedAt).getTime():Infinity;
+const lvl=c=>(c.lastError||age(c)/DAY>=5)?'d':age(c)/DAY>=3?'w':'g';
+const ts=c=>c.lastPingedAt?new Date(c.lastPingedAt).getTime():0;
+function ago(ms){const h=Math.floor(ms/3600000);return h<1?'baru saja':h<24?h+' jam lalu':Math.floor(h/24)+' hari lalu'}
+function pst(c){
+  const ms=age(c);let t;
+  if(!isFinite(ms)) t='Belum pernah di-ping';
+  else{const left=Math.ceil(PAUSE_DAYS-ms/DAY);t='Ping '+ago(ms)+' · '+(left>0?'batas pause '+left+' hari lagi':'lewat batas pause '+PAUSE_DAYS+' hari')}
+  return `<span class="pst ${lvl(c)}"><i></i>${t}</span>`;
+}
+const cat=c=>c.lastError?'fail':lvl(c)==='g'?'ok':'stale';
 function dashboard(){
   const me=DB.session;
   const cfgs=DB.configs.filter(c=>c.userId===me.userId);
-  const gs=groupBy(cfgs),nAcc=gs.filter(g=>!g.none).length;
+  const nAcc=groupBy(cfgs).filter(g=>!g.none).length;
+  const cnt={all:cfgs.length,ok:0,stale:0,fail:0};cfgs.forEach(c=>cnt[cat(c)]++);
+  const q=D.q.trim().toLowerCase();
+  const view=cfgs.filter(c=>(D.f==='all'||cat(c)===D.f)&&(!q||[c.projectName,c.ownerEmail,c.supabaseUrl,refOf(c.supabaseUrl)].join(' ').toLowerCase().includes(q)));
+  const gs=groupBy(view);
+  const cmp={name:(a,b)=>a.projectName.localeCompare(b.projectName),old:(a,b)=>ts(a)-ts(b),new:(a,b)=>ts(b)-ts(a)}[D.s];
+  if(cmp){gs.forEach(g=>g.items.sort(cmp));if(D.s!=='name')gs.sort((a,b)=>cmp(a.items[0],b.items[0]))}
+  const FL=[['all','Semua'],['ok','Sehat'],['stale','Perlu ping'],['fail','Gagal']];
   return `
 <header class="dh"><div class="wrap"><div class="in">
   <div class="row">${logo()}<div><h1>Dashboard</h1><small>${cfgs.length} proyek${nAcc?` · ${nAcc} akun Supabase`:''} · ${esc(me.name||me.email)}</small></div></div>
@@ -512,6 +542,11 @@ function dashboard(){
 
   ${legacyBanner()}
 
+  ${cfgs.length?`<div class="tb"><div class="tr">
+    <div class="iw sr">${I.search}<input class="inp ic" id="q" type="search" placeholder="Cari proyek…" value="${esc(D.q)}"></div>
+    <select class="inp" id="so">${[['acc','Urut: Akun'],['name','Nama A–Z'],['old','Ping terlama'],['new','Ping terbaru']].map(([k,l])=>`<option value="${k}" ${D.s===k?'selected':''}>${l}</option>`).join('')}</select>
+  </div><div class="chips">${FL.map(([k,l])=>`<button class="fc ${D.f===k?'on':''}" data-f="${k}">${l} <b>${cnt[k]}</b></button>`).join('')}</div></div>`:''}
+
   ${gs.map(g=>`<section class="acc"><div class="acch ${g.none?'none':''}"><div><small>${g.none?'Klik Edit pada proyek untuk mengisi Gmail':'Akun Supabase'}</small><b>${esc(g.label)}</b></div><div class="gr"><span class="cnt">${g.items.length} proyek</span><button class="btn btn-o" data-pg="${g.items.map(c=>c.id).join(',')}" ${D.pingAll?'disabled':''}>${I.refresh} Ping Semua</button></div></div>${g.items.map(c=>{
     const err=c.lastError;
     return `<div class="item"><div class="top">
@@ -524,9 +559,11 @@ function dashboard(){
         <button class="btn btn-d" data-del="${c.id}">${I.trash} Hapus</button>
       </div></div>
       ${meta(c)}
-      <div class="stat"><div class="last">${I.clock}<span>Di-ping: <b>${c.lastPingedAt?new Date(c.lastPingedAt).toLocaleString():'belum pernah'}</b></span></div>
+      <div class="stat"><div class="last">${I.clock}<span>Di-ping: <b>${c.lastPingedAt?new Date(c.lastPingedAt).toLocaleString():'belum pernah'}</b></span></div>${pst(c)}
       ${err?`<div class="badge er"><b>✗ Gagal:</b> ${esc(err)}</div>`:`<div class="badge ok"><b>✓ Aktif</b> · otomatis tiap 24 jam</div>`}</div>
     </div>`}).join('')}</section>`).join('')}
+
+  ${cfgs.length&&!view.length?`<div class="nomatch">Tidak ada proyek yang cocok.<br><button class="btn btn-o btn-s" id="rs">Reset filter</button></div>`:''}
 
   ${!cfgs.length?`<div class="empty">${I.code}<h3>Belum ada proyek Supabase</h3><p>Tambahkan proyek Supabase pertamamu untuk mengaktifkan ping terjadwal.</p>
     <button class="btn btn-p" id="first">${I.plus} Tambah Proyek Pertama</button></div>`:''}
@@ -602,6 +639,10 @@ function bindDash(){
       await loadConfigs();render();toast('Impor selesai ✓',true);
     }catch(e){imp.disabled=false;toast('Impor gagal: '+e)}
   };
+  const qi=$('#q');if(qi)qi.oninput=()=>{readForm();D.q=qi.value;const p=qi.selectionStart;render();const n=$('#q');n.focus();n.setSelectionRange(p,p)};
+  const so=$('#so');if(so)so.onchange=()=>{readForm();D.s=so.value;render()};
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{readForm();D.f=b.dataset.f;render()});
+  const rs=$('#rs');if(rs)rs.onclick=()=>{D.q='';D.f='all';render()};
   const pa=$('#pa');if(pa)pa.onclick=()=>pingAll();
   document.querySelectorAll('[data-pg]').forEach(b=>b.onclick=()=>pingAll(b.dataset.pg.split(',')));
   document.querySelectorAll('[data-ping]').forEach(b=>b.onclick=async()=>{
