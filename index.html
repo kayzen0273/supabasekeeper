@@ -170,6 +170,7 @@ textarea.inp{background:var(--bg);font-size:14px;resize:vertical}
 .bar i.w{background:#f59e0b}.bar i.d{background:var(--red)}
 .um small{display:block;margin-top:6px;font-size:12px;color:var(--tx3)}
 .uerr{margin-top:16px;padding:12px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font-size:13px}
+.acch .gr{display:flex;gap:8px;align-items:center;flex-shrink:0}.acch .gr .btn{padding:3px 10px;font-size:12px;gap:5px;border-width:1px}.acch .gr .btn svg{width:13px;height:13px}
 .hint{font-size:12px;color:var(--tx3);margin-top:6px}
 @media(max-width:640px){.hide-s{display:none}.panel{padding:20px}.hero,.sec{padding:48px 16px}}
 </style>
@@ -472,7 +473,7 @@ function bindSignup(){
 }
 
 /* Dashboard */
-const D={editing:null,show:false,form:{n:'',u:'',k:'',e:''},adding:false,copied:false,logout:false,busy:{}};
+const D={pingAll:false,editing:null,show:false,form:{n:'',u:'',k:'',e:''},adding:false,copied:false,logout:false,busy:{}};
 function groupBy(list){
   const m=new Map();
   for(const c of list){const k=(c.ownerEmail||'').trim().toLowerCase();if(!m.has(k))m.set(k,[]);m.get(k).push(c)}
@@ -489,6 +490,7 @@ function dashboard(){
   <div class="row">${logo()}<div><h1>Dashboard</h1><small>${cfgs.length} proyek${nAcc?` · ${nAcc} akun Supabase`:''} · ${esc(me.name||me.email)}</small></div></div>
   <div class="row">
     <button class="btn btn-p" id="tg">${D.show?I.x+' Batal':I.plus+' Tambah Proyek'}</button>
+    ${cfgs.length?`<button class="btn btn-o" id="pa" ${D.pingAll?'disabled':''}><span class="${D.pingAll?'spin':''}">${I.refresh}</span> Ping Semua</button>`:''}
     <button class="btn btn-o" id="lo">${I.out} Logout</button>
   </div></div></div></header>
 
@@ -509,7 +511,7 @@ function dashboard(){
 
   ${legacyBanner()}
 
-  ${gs.map(g=>`<section class="acc"><div class="acch ${g.none?'none':''}"><div><small>${g.none?'Klik Edit pada proyek untuk mengisi Gmail':'Akun Supabase'}</small><b>${esc(g.label)}</b></div><span class="cnt">${g.items.length} proyek</span></div>${g.items.map(c=>{
+  ${gs.map(g=>`<section class="acc"><div class="acch ${g.none?'none':''}"><div><small>${g.none?'Klik Edit pada proyek untuk mengisi Gmail':'Akun Supabase'}</small><b>${esc(g.label)}</b></div><div class="gr"><span class="cnt">${g.items.length} proyek</span><button class="btn btn-o" data-pg="${g.items.map(c=>c.id).join(',')}" ${D.pingAll?'disabled':''}>${I.refresh} Ping Semua</button></div></div>${g.items.map(c=>{
     const err=c.lastError;
     return `<div class="item"><div class="top">
       <div class="ti">${logo()}<div style="min-width:0">${D.editing===c.id
@@ -599,6 +601,8 @@ function bindDash(){
       await loadConfigs();render();toast('Impor selesai ✓',true);
     }catch(e){imp.disabled=false;toast('Impor gagal: '+e)}
   };
+  const pa=$('#pa');if(pa)pa.onclick=()=>pingAll();
+  document.querySelectorAll('[data-pg]').forEach(b=>b.onclick=()=>pingAll(b.dataset.pg.split(',')));
   document.querySelectorAll('[data-ping]').forEach(b=>b.onclick=async()=>{
     const id=b.dataset.ping;D.busy[id]=true;render();
     const c=DB.configs.find(x=>x.id===id);
@@ -635,6 +639,19 @@ function render(){
 window.addEventListener('hashchange',render);
 
 /* Auto-ping saat dashboard dibuka + tiap 5 menit */
+async function pingAll(ids){
+  const me=DB.session;if(!me||D.pingAll)return;
+  const list=DB.configs.filter(c=>c.userId===me.userId&&c.isActive&&(!Array.isArray(ids)||ids.includes(c.id)));
+  if(!list.length) return toast('Belum ada proyek');
+  D.pingAll=true;list.forEach(c=>D.busy[c.id]=true);render();
+  await Promise.all(list.map(async c=>{
+    await pingConfig(c);try{await saveConfig(c)}catch{}
+    D.busy[c.id]=false;render();
+  }));
+  D.pingAll=false;render();
+  const ok=list.filter(c=>!c.lastError).length;
+  toast(ok===list.length?`Semua ${ok} proyek berhasil di-ping ✓`:`${ok}/${list.length} berhasil, ${list.length-ok} gagal`,ok===list.length);
+}
 async function autoPing(){
   const me=DB.session;if(!me)return;
   const n=await pingDue(me.userId,false);
