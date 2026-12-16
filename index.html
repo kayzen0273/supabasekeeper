@@ -248,6 +248,47 @@ create policy keeper_own_rows on public.keeper_projects
 
 revoke all on public.keeper_projects from anon;
 grant select, insert, update, delete on public.keeper_projects to authenticated;
+
+-- ===== Ping otomatis 24/7 di server (pg_cron + pg_net) =====
+create extension if not exists pg_net with schema extensions;
+create extension if not exists pg_cron with schema pg_catalog;
+
+alter table public.keeper_projects
+  add column if not exists last_request_id bigint,
+  add column if not exists last_attempt_at timestamptz;
+
+create or replace function public.keeper_run()
+returns void language plpgsql
+set search_path = public, extensions, net
+as $$
+begin
+  update public.keeper_projects k set
+    last_status    = r.status_code,
+    last_error     = case when r.status_code between 200 and 299 then null
+                          else coalesce(r.error_msg, 'status ' || r.status_code) end,
+    last_pinged_at = case when r.status_code between 200 and 299 then now() else k.last_pinged_at end,
+    last_request_id = null
+  from net._http_response r where k.last_request_id = r.id;
+
+  update public.keeper_projects set last_request_id = null
+   where last_request_id is not null and last_attempt_at < now() - interval '1 hour';
+
+  update public.keeper_projects k set
+    last_request_id = net.http_get(
+      url := rtrim(k.supabase_url, '/') || '/rest/v1/supabase_keeper?select=id&limit=1',
+      headers := jsonb_build_object('apikey', k.anon_key, 'Authorization', 'Bearer ' || k.anon_key),
+      timeout_milliseconds := 10000),
+    last_attempt_at = now()
+  where k.is_active and k.last_request_id is null
+    and k.supabase_url ~* '^https://[a-z0-9]{15,30}\\.supabase\\.co/?$'
+    and (k.last_pinged_at is null or k.last_pinged_at < now() - interval '23 hours')
+    and (k.last_attempt_at is null or k.last_attempt_at < now() - interval '6 hours');
+end; $$;
+
+revoke all on function public.keeper_run() from public, anon, authenticated;
+
+select cron.unschedule(jobid) from cron.job where jobname = 'keeper-run';
+select cron.schedule('keeper-run', '*/15 * * * *', $$select public.keeper_run()$$);
 `;
 const STORE={session:null,configs:[]};
 const DB={get session(){return STORE.session},get configs(){return STORE.configs}};
@@ -567,7 +608,7 @@ function dashboard(){
 
   ${!cfgs.length?`<div class="empty">${I.code}<h3>Belum ada proyek Supabase</h3><p>Tambahkan proyek Supabase pertamamu untuk mengaktifkan ping terjadwal.</p>
     <button class="btn btn-p" id="first">${I.plus} Tambah Proyek Pertama</button></div>`:''}
-  <p class="note">Catatan: data tersimpan di Supabase, tetapi ping otomatis tetap berjalan dari browser selama halaman ini terbuka (dicek tiap 5 menit). Untuk ping 24/7 di latar belakang diperlukan cron di server.</p>
+  <p class="note">Catatan: ping otomatis berjalan 24/7 di server (pg_cron + pg_net, dicek tiap 15 menit, ping bila sudah lebih dari 23 jam). Browser yang terbuka hanya cadangan. Server hanya mem-ping URL berformat https://ID.supabase.co.</p>
 </div>
 ${D.logout?`<div class="modal"><div class="mb">
   <div class="mh"><div class="ic">${I.out}</div><div><h3>Konfirmasi Logout</h3><p>Yakin ingin keluar?</p></div></div>
