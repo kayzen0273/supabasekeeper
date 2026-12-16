@@ -147,6 +147,20 @@ textarea.inp{background:var(--bg);font-size:14px;resize:vertical}
 .chip{display:inline-flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--bd);border-radius:99px;padding:4px 12px;font-size:12px;color:var(--tx2)}
 .chip b{color:var(--tx);font-weight:600}
 .chip.free{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+/* ===== tampilan padat ===== */
+.dh .in{min-height:52px;padding:6px 0}.dh h1{font-size:17px}
+.acc{margin-bottom:12px}.acch{margin:2px 2px 6px}.acch small{font-size:11px}.acch b{font-size:14px}.cnt{padding:2px 10px;font-size:12px}
+.item{border-radius:12px;padding:10px 14px;margin-bottom:8px}
+.item .top{margin-bottom:6px;gap:8px}
+.item .ti{gap:10px}.item .ti .logo{width:30px;height:30px;border-radius:8px}.item .ti .logo svg{width:18px;height:18px}
+.item h3{font-size:15px;line-height:1.25}.item .url{font-size:11px}
+.item .acts{gap:6px}.item .acts .btn{padding:5px 10px;font-size:12px;gap:5px;border-width:1px}.item .acts .btn svg{width:13px;height:13px}
+.meta{gap:5px;margin-bottom:6px}.chip{padding:1px 9px;font-size:11px;gap:4px}
+.stat{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.stat .last{padding:4px 10px;gap:6px;font-size:12px;border-radius:10px}.stat .last svg{width:14px;height:14px}
+.stat .badge{margin:0;padding:4px 10px;font-size:12px;border-radius:10px}
+.en{padding:6px 10px;font-size:14px}.ed{margin-top:4px}
+.note{margin-top:14px}
 .usage{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 .um{padding:16px;background:var(--bg);border-radius:12px}
 .um .lb{display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:8px}
@@ -502,13 +516,13 @@ function dashboard(){
         ?`<input class="inp en" id="en" maxlength="60" value="${esc(c.projectName)}"><input class="inp" id="ee" type="email" placeholder="Akun Gmail (opsional)" value="${esc(c.ownerEmail||'')}" style="margin-top:6px"><div class="ed"><button class="btn btn-p btn-s" data-save="${c.id}">Simpan</button><button class="btn btn-o btn-s" data-cancel="1">Batal</button></div>`
         :`<h3>${esc(c.projectName)}</h3>`}<p class="url mono">${esc(c.supabaseUrl)}</p></div></div>
       <div class="acts">
-        <button class="btn btn-o" data-ping="${c.id}" ${D.busy[c.id]?'disabled':''}><span class="${D.busy[c.id]?'spin':''}">${I.refresh}</span> Ping Sekarang</button>
+        <button class="btn btn-o" data-ping="${c.id}" ${D.busy[c.id]?'disabled':''}><span class="${D.busy[c.id]?'spin':''}">${I.refresh}</span> Ping</button>
         <button class="btn btn-o" data-edit="${c.id}">✎ Edit</button>
         <button class="btn btn-d" data-del="${c.id}">${I.trash} Hapus</button>
       </div></div>
       ${meta(c)}
-      <div class="last">${I.clock}<div><small>Terakhir di-ping</small><b>${c.lastPingedAt?new Date(c.lastPingedAt).toLocaleString():'Belum pernah'}</b></div></div>
-      ${err?`<div class="badge er"><b>✗ Ping gagal:</b> ${esc(err)}</div>`:`<div class="badge ok"><b>✓ Aktif:</b> Di-ping otomatis setiap 24 jam (saat halaman ini dibuka)</div>`}
+      <div class="stat"><div class="last">${I.clock}<span>Di-ping: <b>${c.lastPingedAt?new Date(c.lastPingedAt).toLocaleString():'belum pernah'}</b></span></div>
+      ${err?`<div class="badge er"><b>✗ Gagal:</b> ${esc(err)}</div>`:`<div class="badge ok"><b>✓ Aktif</b> · otomatis tiap 24 jam</div>`}</div>
     </div>`}).join('')}</section>`).join('')}
 
   ${!cfgs.length?`<div class="empty">${I.code}<h3>Belum ada proyek Supabase</h3><p>Tambahkan proyek Supabase pertamamu untuk mengaktifkan ping terjadwal.</p>
